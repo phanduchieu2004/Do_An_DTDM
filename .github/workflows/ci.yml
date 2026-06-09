@@ -1,26 +1,76 @@
-name: CI Pipeline
+name: CI-CD Pipeline
 
 on:
   push:
-    branches:
-      - main
-#cac
+    branches: [ "main" ]
+
 jobs:
-  build:
+  build-test:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout code
+      - name: Checkout
         uses: actions/checkout@v3
 
-      - name: Setup Java 21
+      - name: Setup Java
         uses: actions/setup-java@v3
         with:
-          distribution: 'temurin'
-          java-version: '21'
+          distribution: temurin
+          java-version: 21
 
-      - name: Build project
+      - name: Build
         run: mvn clean package
 
-      - name: Run test
+      - name: Test
         run: mvn test
+
+  docker-deploy:
+    needs: build-test
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v3
+
+      - name: Login DockerHub
+        run: echo "${{ secrets.DOCKER_PASS }}" | docker login -u "${{ secrets.DOCKER_USER }}" --password-stdin
+
+      - name: Build Image
+        run: |
+          docker build -t ${{ secrets.DOCKER_USER }}/demo-staging .
+          docker build -t ${{ secrets.DOCKER_USER }}/demo-production .
+
+      - name: Push Image
+        run: |
+          docker push ${{ secrets.DOCKER_USER }}/demo-staging
+          docker push ${{ secrets.DOCKER_USER }}/demo-production
+
+      - name: Deploy Staging (EC2)
+        uses: appleboy/ssh-action@v0.1.6
+        with:
+          host: ${{ secrets.EC2_HOST }}
+          username: ubuntu
+          key: ${{ secrets.EC2_KEY }}
+          script: |
+            docker rm -f staging || true
+            docker pull ${{ secrets.DOCKER_USER }}/demo-staging
+            docker run -d -p 8081:8080 --name staging ${{ secrets.DOCKER_USER }}/demo-staging
+
+  deploy-production:
+    needs: docker-deploy
+    runs-on: ubuntu-latest
+
+    environment:
+      name: production   
+
+    steps:
+      - name: Deploy Production (EC2)
+        uses: appleboy/ssh-action@v0.1.6
+        with:
+          host: ${{ secrets.EC2_HOST }}
+          username: ubuntu
+          key: ${{ secrets.EC2_KEY }}
+          script: |
+            docker rm -f production || true
+            docker pull ${{ secrets.DOCKER_USER }}/demo-production
+            docker run -d -p 8082:8080 --name production ${{ secrets.DOCKER_USER }}/demo-production
