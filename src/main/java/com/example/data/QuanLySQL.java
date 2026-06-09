@@ -12,7 +12,15 @@ import java.util.List;
 import java.util.Map;
 
 public class QuanLySQL {
-    private static final String DB_URL = "jdbc:sqlite:./data.db";
+    private static final String DB_URL = getDatabaseUrl();
+
+    private static String getDatabaseUrl() {
+        String catalinaBase = System.getProperty("catalina.base");
+        if (catalinaBase != null && !catalinaBase.isBlank()) {
+            return "jdbc:sqlite:" + catalinaBase.replace('\\', '/') + "/data.db";
+        }
+        return "jdbc:sqlite:./data.db";
+    }
 
     public void ChayLenhSQL(String sql) {
         try {
